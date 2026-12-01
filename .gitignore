@@ -2,3 +2,4 @@ student_result
 *.o
 .DS_Store
 students.txt
+settings.txt
