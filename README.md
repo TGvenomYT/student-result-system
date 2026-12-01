@@ -22,16 +22,29 @@ make
 4. Show class statistics
 5. Academic insight
 6. Remove a student
-7. Settings
-8. Exit and save
+7. Classes
+8. Settings
+9. Exit and save
+
+## Classes
+
+Menu option 7 is for faculty who teach more than one class. Each class has a name and its own students. The first class is named Class 1. A department can keep up to 20 classes.
+
+1. Show every class and how many students it has
+2. Open a class
+3. Add a class by name
+4. Rename a class
+5. Remove a class by typing its name again
+
+Only the open class is used by add, display, search, statistics, and insight. Opening another class saves the one that was open. The last class cannot be removed.
 
 ## Settings
 
-Menu option 7 changes the rules without recompiling. The first run writes `settings.txt`. Later runs load it.
+Menu option 8 changes the rules without recompiling. The rules apply to every class. The first run writes `settings.txt`. Later runs load it.
 
 | Setting | Default | Allowed |
 | --- | --- | --- |
-| Class size limit | 100 | 1–200, and not below the number of stored students |
+| Students per class | 100 | 1–200, and not below the number of students in the open class |
 | Subjects | Programming, Mathematics, English | 1–8 names |
 | Marks per subject | 100 | 1–1000, and not below a mark already stored |
 | Grade A, B, C, D | 90, 75, 60, 40 | Descending percentages, A at most 100, D at least 1 |
@@ -39,9 +52,8 @@ Menu option 7 changes the rules without recompiling. The first run writes `setti
 | Uneven gap | 25 | 1 to the marks per subject |
 | Borderline window | 15 marks | 1 to the current maximum total |
 | Consistent A spread | under 15 | 0 to the marks per subject |
-| Records file | `students.txt` | A file name in the working directory |
 
-Adding a subject asks for one mark to give every student already on record, then the maximum total grows. Removing a subject drops that column. Switching the records file saves the current class, then loads the named file.
+Adding a subject asks for one mark to give every student already in the open class, then the maximum total grows. Removing a subject drops that column.
 
 ## Academic insight
 

@@ -22,11 +22,12 @@ A small academic department keeps student marks on paper. Staff need a console p
 - compute the total, percentage, and letter grade from the rules currently in force
 - show every result, find one student, and report class statistics
 - rank the class and explain a result that a letter grade hides: a failed subject inside an overall pass, a total close to the next grade, or uneven marks
-- change those rules from the menu, without recompiling
+- keep several named classes, and open one class at a time
+- change the grading rules from the menu, without recompiling
 - remove a record that was entered by mistake
-- save the records and the rules so both are still there the next time the program runs
+- save every class and the rules so they are still there the next time the program runs
 
-The program is menu-driven. It does not use a database. `students.txt` holds the class. `settings.txt` holds the rules.
+The program is menu-driven. It does not use a database. Each class has its own student file. `settings.txt` holds the class names and the rules.
 
 ## 2. Objectives
 
@@ -36,13 +37,14 @@ The program is menu-driven. It does not use a database. `students.txt` holds the
 4. Search for a student by roll number.
 5. Summarise the class: size, average percentage, pass count, fail count, and topper.
 6. Produce an academic insight report: merit rank, the weak subject, watch lists, and one remark per student.
-7. Change the class limit, subjects, mark ceiling, grade percentages, and insight thresholds at runtime.
-8. Delete a record by roll number.
-9. Load records and settings at startup, and save them after a change and on exit.
+7. Keep up to 20 named classes, and open, rename, or remove one without mixing its students with another class.
+8. Change the students-per-class limit, subjects, mark ceiling, grade percentages, and insight thresholds at runtime.
+9. Delete a record from the open class by roll number.
+10. Load the open class and the class list at startup, and save them after a change and on exit.
 
 ## 3. Scope
 
-The default class holds 100 students and three subjects: Programming, Mathematics, and English, each marked out of 100. From the settings menu the class limit can move between 1 and 200, and the subject list can move between 1 and 8. Marks are whole numbers from 0 up to the current maximum. Roll numbers are unique positive integers.
+Faculty can keep up to 20 named classes. One class is open at a time, and that class holds up to 100 students by default. The limit can move between 1 and 200. The default subjects are Programming, Mathematics, and English, each marked out of 100, and the subject list can move between 1 and 8. Marks are whole numbers from 0 up to the current maximum. Roll numbers are unique inside the open class. The same roll number may exist in a different class.
 
 The program does not print report cards, does not connect to a network, and does not edit a single subject mark in place. Changing marks means removing the student and adding the record again.
 
@@ -54,7 +56,7 @@ The program does not print report cards, does not connect to a network, and does
 | Compiler | `gcc -std=c11 -Wall -Wextra -Wpedantic` (Apple clang 21 on this machine) |
 | Build | `make` |
 | Interface | Terminal menu |
-| Storage | `students.txt` for records and `settings.txt` for rules |
+| Storage | One student file per class, plus `settings.txt` for class names and rules |
 
 No external libraries are required. The program uses `stdio.h`, `stdlib.h`, `string.h`, and `ctype.h`.
 
@@ -64,8 +66,9 @@ Everything lives in one file, `student_result.c`, so the mini project stays easy
 
 | Function | Responsibility |
 | --- | --- |
-| `main` | Load settings and records, show the menu, save both on exit |
-| `manage_settings` | Change any rule and write `settings.txt` |
+| `main` | Load the class list and the open class, show the menu, save on exit |
+| `manage_classes` | Add, open, rename, and remove named classes |
+| `manage_settings` | Change any grading rule and write `settings.txt` |
 | `add_student` | Validate a new record against the current rules, store it, and save |
 | `display_all` | Print the result table |
 | `search_student` | Find one roll number and print that row |
@@ -87,8 +90,9 @@ The menu is:
 4. Class statistics
 5. Academic insight
 6. Remove student
-7. Settings
-8. Exit
+7. Classes
+8. Settings
+9. Exit
 
 ## 6. Data design
 
@@ -130,11 +134,15 @@ Percentage is the total of the current marks, divided by the current maximum tot
 
 A student passes when the grade is D or higher. The letter grade uses the overall percentage only. A subject mark below the subject pass mark does not, by itself, change that letter. Academic insight reports that case separately.
 
-The four percentages above are the defaults. Menu option 7 can replace them, as long as they stay in descending order, A is at most 100, and D is at least 1. The mark total for a percentage is the smallest whole total that reaches it. For a maximum total of 300, those totals are 270, 225, 180, and 120.
+The four percentages above are the defaults. Menu option 8 can replace them, as long as they stay in descending order, A is at most 100, and D is at least 1. The mark total for a percentage is the smallest whole total that reaches it. For a maximum total of 300, those totals are 270, 225, 180, and 120.
 
-## 8. Settings manager
+## 8. Named classes and settings
 
-Menu option 7 is the dynamic part of the program. Every rule used by grading and insight can be changed while a class is loaded, and the new rule is used by the next calculation.
+Menu option 7 is the faculty class list. The program starts with one class, named Class 1. Faculty can add a class by typing a name such as CSE-A or ECE-1, up to 20 classes. Names must be unique and cannot contain `|` or `=`.
+
+Each class keeps its own students. Add, display, search, statistics, insight, and remove all act on the open class only. The main menu prints the open class and its student count. Opening another class saves the current students first, then loads the chosen class. Renaming a class does not move its students. Removing a class asks for the name to be typed again, deletes that class's students, and opens another class that remains. The last class cannot be removed.
+
+The grading rules are shared by every class. Menu option 8 changes those rules while a class is open, and the next calculation uses the new rule.
 
 | Setting | Default | Accepted change |
 | --- | --- | --- |
@@ -146,11 +154,9 @@ Menu option 7 is the dynamic part of the program. Every rule used by grading and
 | Borderline window | 15 | 1 to the current maximum total |
 | Consistent A spread | under 15 | 0 to the marks per subject |
 | Subject names | Programming, Mathematics, English | Rename, add, or remove, with 1 to 8 subjects |
-| Records file | `students.txt` | A name made of letters, digits, `.`, `_`, and `-` |
+| Named classes | Class 1 | 1 to 20 unique names, from menu option 7 |
 
-Adding a subject asks for the mark to store for every student already on the list, then saves both files. The maximum total grows at once, so percentages and grades can change without any old mark being edited. Removing the last subject is refused. If removal would make the borderline window larger than the new total, the window is lowered to that total.
-
-Choosing a new records file first saves the class under the old name, then loads the new file. An absent file starts an empty class. The previous file is left where it was.
+Adding a subject asks for the mark to store for every student in the open class, then saves both files. The maximum total grows at once, so percentages and grades can change without any old mark being edited. Removing the last subject is refused. If removal would make the borderline window larger than the new total, the window is lowered to that total.
 
 ## 9. Academic insight
 
@@ -181,7 +187,7 @@ The watch lists still show every matching flag. The remark keeps the screen to o
 
 ## 10. Processing
 
-**Startup.** Load `settings.txt`, or create it from the defaults. Then open the records file named there. Skip blank lines and lines that do not match the current subject count and mark ceiling. If the file is missing, start with an empty class.
+**Startup.** Load `settings.txt`, or create it with one class named Class 1. Then open that class's student file. Skip blank lines and lines that do not match the current subject count and mark ceiling. If the file is missing, the class starts empty.
 
 **Add.** Refuse the record when the class is at its current limit, the roll number is not a positive integer, the roll number is already present, the name is empty or contains `|` or `=`, or any mark is outside 0 to the current maximum. Otherwise append the student and rewrite the records file.
 
@@ -206,7 +212,8 @@ The watch lists still show every matching flag. The remark keeps the screen to o
 | Roll number | Positive whole number, not already stored | Empty, text, zero, negative, duplicate |
 | Name | Non-empty text without `\|` or `=` | Empty name, or a name containing `\|` or `=` |
 | Marks | Whole number from 0 to the current maximum, once per subject | Empty, text, below 0, above the maximum |
-| Menu choice | 1 to 8 on the main menu, 1 to 13 in settings | Empty, text, any other number |
+| Menu choice | 1 to 9 on the main menu, 1 to 6 for classes, 1 to 12 in settings | Empty, text, any other number |
+| Class name | Unique text without `\|` or `=`, up to 31 characters | Empty, duplicate, or a name containing `\|` or `=` |
 | Settings value | Inside the range in section 8 | Out of range, or a change that would contradict marks already stored |
 
 A line in the file that fails these checks is ignored on load. The rest of the file is still read.
@@ -260,12 +267,13 @@ The same six records were then kept in memory while the rules changed:
 
 - The uneven gap was set to 5. Insight immediately treated a spread of 7 as uneven. Ada's remark changed from "Consistent high performer" to "Uneven performance; weakest subject is Mathematics (88)." Alan was listed as uneven as well. Grace's remark stayed the hidden subject failure, because that rule is checked first.
 - A subject named Science was added, with 80 marks for every current student. The maximum total moved from 300 to 400, and grade A moved from 270 marks to 360. Ada's row changed from 275 (91.67%, A) to 355 (88.75%, B) without any of her original marks being edited.
-- A class limit of 2 was rejected because 6 students were already stored.
-- The records file was switched to `class-b.txt`. The program saved the open class under the old name, then loaded the new file, which was empty. The next launch read `records_file=class-b.txt` from `settings.txt`.
+- A students-per-class limit of 2 was rejected because 6 students were already stored.
+
+**Named classes.** Class 1 held Ada Lovelace with marks 90, 91, and 92. A second class named CSE-A was added, and Alan Turing was stored there with marks 60, 61, and 62. The class list showed one student in each. Opening Class 1 displayed only Ada. After exit and a new launch, both names were still on file and Class 1 still held Ada. Alan remained in CSE-A's own file. Removing a class required the name to be typed again, and the last remaining class could not be removed.
 
 ## 14. Limits
 
-- The class cannot grow past the memory ceiling of 200 students, or past the limit chosen in settings. The subject list cannot grow past 8.
+- Faculty can keep at most 20 named classes, and only one is open. A class cannot grow past 200 students, or past the students-per-class limit. The subject list cannot grow past 8.
 - Student names are limited to 39 characters, and subject names to 23.
 - There is no way to change one stored mark without removing and re-adding the student. Adding a subject can fill that new column for the whole class.
 - The mark ceiling cannot be lowered below a mark that is already stored, and the class limit cannot be lowered below the current count.
@@ -282,7 +290,7 @@ The same six records were then kept in memory while the rules changed:
 
 ## 16. Conclusion
 
-The program meets the problem statement. It records students, computes a total, a percentage, and a grade, supports lookup, summary, and deletion, and keeps both the class and the rules across runs. The settings menu makes the manager dynamic: subjects, grade cuts, the pass mark, and the insight thresholds are read from `settings.txt` and can be replaced while the class is open. The next result uses the new rules immediately. Academic insight still shows what a letter grade hides, and it uses whatever thresholds are active. Input that is empty, non-numeric, out of range, or duplicated is rejected instead of being stored. The implementation stays inside the C standard library and builds with one compiler command.
+The program meets the problem statement for a faculty user. It keeps a list of named classes, and each class has its own students. Opening a class, adding a result, and running insight never mix two classes. The settings menu still makes the grading rules dynamic: subjects, grade cuts, the pass mark, and the insight thresholds are read from `settings.txt` and can be replaced while a class is open. The next result uses the new rules immediately. Input that is empty, non-numeric, out of range, or duplicated is rejected instead of being stored. The implementation stays inside the C standard library and builds with one compiler command.
 
 ## 17. Repository
 

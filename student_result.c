@@ -6,9 +6,11 @@
  * one remark per student.
  *
  * The grading rules are not fixed in the program. A settings menu can change
- * the class size, the subjects, the mark ceiling, the grade percentages, the
- * subject pass mark, and the insight thresholds while the program is running.
- * Those choices are saved in settings.txt and used on the next launch.
+ * the students-per-class limit, the subjects, the mark ceiling, the grade
+ * percentages, the subject pass mark, and the insight thresholds while the
+ * program is running. Faculty can also keep several named classes. Each class
+ * has its own students. Those choices are saved in settings.txt and used on
+ * the next launch.
  */
 
 #include <ctype.h>
@@ -18,8 +20,10 @@
 
 #define CAP_STUDENTS 200
 #define CAP_SUBJECTS 8
+#define CAP_CLASSES 20
 #define NAME_LEN 40
 #define SUBJECT_NAME_LEN 24
+#define CLASS_NAME_LEN 32
 #define FILE_NAME_LEN 40
 #define LINE_LEN 512
 #define SETTINGS_FILE "settings.txt"
@@ -34,6 +38,10 @@ typedef struct {
     int uneven_gap;
     int border_marks;
     int consistent_spread;
+    int class_count;
+    int active_class;
+    char class_names[CAP_CLASSES][CLASS_NAME_LEN];
+    char class_files[CAP_CLASSES][FILE_NAME_LEN];
     char records_file[FILE_NAME_LEN];
 } Settings;
 
@@ -46,6 +54,7 @@ typedef struct {
 static Settings settings;
 static Student students[CAP_STUDENTS];
 static int student_count = 0;
+static int input_closed = 0;
 
 static void trim_newline(char *text) {
     size_t length = strlen(text);
@@ -70,6 +79,7 @@ static void read_line(const char *prompt, char *buffer, size_t size) {
     printf("%s", prompt);
     if (fgets(buffer, (int)size, stdin) == NULL) {
         buffer[0] = '\0';
+        input_closed = 1;
         return;
     }
     if (strchr(buffer, '\n') == NULL) {
@@ -152,7 +162,19 @@ static void set_defaults(void) {
     settings.uneven_gap = 25;
     settings.border_marks = 15;
     settings.consistent_spread = 15;
+    settings.class_count = 1;
+    settings.active_class = 0;
+    copy_text(settings.class_names[0], CLASS_NAME_LEN, "Class 1");
+    copy_text(settings.class_files[0], FILE_NAME_LEN, "students.txt");
     copy_text(settings.records_file, FILE_NAME_LEN, "students.txt");
+}
+
+static void bind_open_class(Settings *candidate) {
+    int active = candidate->active_class;
+    if (active < 0 || active >= candidate->class_count) {
+        return;
+    }
+    copy_text(candidate->records_file, FILE_NAME_LEN, candidate->class_files[active]);
 }
 
 static int settings_ok(const Settings *candidate) {
@@ -185,8 +207,32 @@ static int settings_ok(const Settings *candidate) {
     if (candidate->border_marks < 1 || candidate->border_marks > ceiling) {
         return 0;
     }
+    if (candidate->class_count < 1 || candidate->class_count > CAP_CLASSES) {
+        return 0;
+    }
+    if (candidate->active_class < 0 || candidate->active_class >= candidate->class_count) {
+        return 0;
+    }
     if (!valid_filename(candidate->records_file)) {
         return 0;
+    }
+    if (strcmp(candidate->records_file, candidate->class_files[candidate->active_class]) != 0) {
+        return 0;
+    }
+    for (i = 0; i < candidate->class_count; i++) {
+        int j;
+        if (!valid_label(candidate->class_names[i], CLASS_NAME_LEN)) {
+            return 0;
+        }
+        if (!valid_filename(candidate->class_files[i])) {
+            return 0;
+        }
+        for (j = 0; j < i; j++) {
+            if (strcmp(candidate->class_names[i], candidate->class_names[j]) == 0 ||
+                strcmp(candidate->class_files[i], candidate->class_files[j]) == 0) {
+                return 0;
+            }
+        }
     }
     for (i = 0; i < candidate->subject_count; i++) {
         int j;
@@ -224,6 +270,13 @@ static int save_settings(void) {
     fprintf(file, "uneven_gap=%d\n", settings.uneven_gap);
     fprintf(file, "border_marks=%d\n", settings.border_marks);
     fprintf(file, "consistent_spread=%d\n", settings.consistent_spread);
+    fprintf(file, "class_count=%d\n", settings.class_count);
+    fprintf(file, "active_class=%d\n", settings.active_class + 1);
+    for (i = 0; i < settings.class_count; i++) {
+        fprintf(file, "class%d_name=%s\n", i + 1, settings.class_names[i]);
+        fprintf(file, "class%d_file=%s\n", i + 1, settings.class_files[i]);
+    }
+    bind_open_class(&settings);
     fprintf(file, "records_file=%s\n", settings.records_file);
     fclose(file);
     return 1;
@@ -243,12 +296,14 @@ static void load_settings(void) {
     FILE *file;
     char line[LINE_LEN];
     Settings next;
+    int saw_classes = 0;
 
     set_defaults();
     file = fopen(SETTINGS_FILE, "r");
     if (file == NULL) {
         save_settings();
-        printf("Created %s with the default rules.\n", SETTINGS_FILE);
+        printf("Created %s with the default rules. Opening \"%s\".\n",
+               SETTINGS_FILE, settings.class_names[0]);
         return;
     }
 
@@ -297,11 +352,41 @@ static void load_settings(void) {
             assign_int(value, &next.border_marks);
         } else if (strcmp(key, "consistent_spread") == 0) {
             assign_int(value, &next.consistent_spread);
+        } else if (strcmp(key, "class_count") == 0) {
+            assign_int(value, &next.class_count);
+            saw_classes = 1;
+        } else if (strcmp(key, "active_class") == 0) {
+            int one_based = 0;
+            if (assign_int(value, &one_based)) {
+                next.active_class = one_based - 1;
+            }
+            saw_classes = 1;
+        } else if (strncmp(key, "class", 5) == 0 && isdigit((unsigned char)key[5])) {
+            int index = atoi(key + 5) - 1;
+            char *suffix = strchr(key, '_');
+            saw_classes = 1;
+            if (index >= 0 && index < CAP_CLASSES && suffix != NULL) {
+                if (strcmp(suffix, "_name") == 0) {
+                    copy_text(next.class_names[index], CLASS_NAME_LEN, value);
+                } else if (strcmp(suffix, "_file") == 0) {
+                    copy_text(next.class_files[index], FILE_NAME_LEN, value);
+                }
+            }
         } else if (strcmp(key, "records_file") == 0) {
             copy_text(next.records_file, FILE_NAME_LEN, value);
         }
     }
     fclose(file);
+
+    if (!saw_classes) {
+        next.class_count = 1;
+        next.active_class = 0;
+        if (next.class_names[0][0] == '\0') {
+            copy_text(next.class_names[0], CLASS_NAME_LEN, "Class 1");
+        }
+        copy_text(next.class_files[0], FILE_NAME_LEN, next.records_file);
+    }
+    bind_open_class(&next);
 
     if (!settings_ok(&next)) {
         printf("Ignored %s because a value was out of range. Defaults are in use.\n",
@@ -521,9 +606,10 @@ static void add_student(void) {
 static void display_all(void) {
     int i;
     if (student_count == 0) {
-        printf("No student records yet.\n");
+        printf("No students in %s yet.\n", settings.class_names[settings.active_class]);
         return;
     }
+    printf("\nClass: %s\n", settings.class_names[settings.active_class]);
     print_header();
     for (i = 0; i < student_count; i++) {
         print_student(&students[i]);
@@ -768,11 +854,11 @@ static void show_insights(void) {
     int i;
 
     if (student_count == 0) {
-        printf("No student records yet.\n");
+        printf("No students in %s yet.\n", settings.class_names[settings.active_class]);
         return;
     }
 
-    printf("\nAcademic insight\n");
+    printf("\nAcademic insight — %s\n", settings.class_names[settings.active_class]);
     printf("A subject below %d is a subject fail. A spread of %d or more is uneven.\n",
            settings.subject_pass, settings.uneven_gap);
     printf("Within %d marks of the next grade cut counts as borderline.\n",
@@ -819,7 +905,7 @@ static void show_statistics(void) {
     float percentage_sum = 0.0f;
 
     if (student_count == 0) {
-        printf("No student records yet.\n");
+        printf("No students in %s yet.\n", settings.class_names[settings.active_class]);
         return;
     }
     for (i = 0; i < student_count; i++) {
@@ -833,8 +919,9 @@ static void show_statistics(void) {
         }
     }
 
-    printf("\nClass size:          %d\n", student_count);
-    printf("Class limit:         %d\n", settings.max_students);
+    printf("\nClass:               %s\n", settings.class_names[settings.active_class]);
+    printf("Students:            %d\n", student_count);
+    printf("Students per class:  %d\n", settings.max_students);
     printf("Class average:       %.2f%%\n", percentage_sum / student_count);
     printf("Passed:              %d\n", pass_count);
     printf("Failed:              %d\n", student_count - pass_count);
@@ -914,7 +1001,9 @@ static void show_settings(void) {
     int i;
 
     printf("\nCurrent settings\n");
-    printf("Class size limit:     %d (memory ceiling %d)\n",
+    printf("Open class:           %s\n", settings.class_names[settings.active_class]);
+    printf("Classes on file:      %d (ceiling %d)\n", settings.class_count, CAP_CLASSES);
+    printf("Students per class:   %d (ceiling %d)\n",
            settings.max_students, CAP_STUDENTS);
     printf("Marks per subject:    %d\n", settings.max_marks);
     printf("Maximum total:        %d\n", max_total());
@@ -930,12 +1019,11 @@ static void show_settings(void) {
     printf("Uneven gap:           %d\n", settings.uneven_gap);
     printf("Borderline window:    %d mark(s)\n", settings.border_marks);
     printf("Consistent A spread:  under %d\n", settings.consistent_spread);
-    printf("Records file:         %s\n", settings.records_file);
 }
 
 static void edit_class_limit(void) {
     int value;
-    if (!read_int("New class size limit: ", &value)) {
+    if (!read_int("Students per class: ", &value)) {
         printf("No change.\n");
         return;
     }
@@ -950,7 +1038,7 @@ static void edit_class_limit(void) {
     }
     settings.max_students = value;
     save_settings();
-    printf("Class size limit is now %d.\n", value);
+    printf("Each class can now hold %d students.\n", value);
 }
 
 static void edit_max_marks(void) {
@@ -1170,41 +1258,269 @@ static void remove_subject(void) {
     printf("Subject removed. %d subject(s) remain.\n", settings.subject_count);
 }
 
-static void change_records_file(void) {
-    char name[FILE_NAME_LEN];
-    char previous[FILE_NAME_LEN];
+static int count_saved_students(const char *filename) {
+    FILE *file = fopen(filename, "r");
+    char line[LINE_LEN];
+    int count = 0;
 
-    read_line("New records file name: ", name, sizeof name);
-    if (!valid_filename(name)) {
-        printf("Use letters, digits, '.', '_' or '-', and do not use %s.\n",
-               SETTINGS_FILE);
+    if (file == NULL) {
+        return 0;
+    }
+    while (fgets(line, sizeof line, file) != NULL) {
+        trim_newline(line);
+        if (line[0] != '\0') {
+            count++;
+        }
+    }
+    fclose(file);
+    return count;
+}
+
+static int students_in_class(int index) {
+    if (index == settings.active_class) {
+        return student_count;
+    }
+    return count_saved_students(settings.class_files[index]);
+}
+
+static void list_classes(void) {
+    int i;
+    printf("\nClasses\n");
+    for (i = 0; i < settings.class_count; i++) {
+        printf("  %d. %s — %d student(s)%s\n",
+               i + 1,
+               settings.class_names[i],
+               students_in_class(i),
+               i == settings.active_class ? " [open]" : "");
+    }
+}
+
+static int class_name_taken(const char *name, int except) {
+    int i;
+    for (i = 0; i < settings.class_count; i++) {
+        if (i != except && strcmp(settings.class_names[i], name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int read_class_index(const char *prompt) {
+    int choice;
+    if (!read_int(prompt, &choice) || choice < 1 || choice > settings.class_count) {
+        printf("Choose a class number from the list.\n");
+        return -1;
+    }
+    return choice - 1;
+}
+
+static int assign_class_file(char *dest) {
+    int number;
+    for (number = 1; number <= CAP_CLASSES + 20; number++) {
+        char candidate[FILE_NAME_LEN];
+        int i;
+        int used = 0;
+        snprintf(candidate, sizeof candidate, "class-%d.txt", number);
+        for (i = 0; i < settings.class_count; i++) {
+            if (strcmp(settings.class_files[i], candidate) == 0) {
+                used = 1;
+            }
+        }
+        if (!used) {
+            copy_text(dest, FILE_NAME_LEN, candidate);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void open_class(void) {
+    int index;
+
+    list_classes();
+    index = read_class_index("Class number to open: ");
+    if (index < 0) {
         return;
     }
-    if (strcmp(name, settings.records_file) == 0) {
-        printf("Already using %s.\n", name);
+    if (index == settings.active_class) {
+        printf("%s is already open.\n", settings.class_names[index]);
         return;
     }
     if (!save_records()) {
         return;
     }
-    copy_text(previous, sizeof previous, settings.records_file);
-    copy_text(settings.records_file, FILE_NAME_LEN, name);
+    settings.active_class = index;
+    bind_open_class(&settings);
     if (!save_settings()) {
-        copy_text(settings.records_file, FILE_NAME_LEN, previous);
         return;
     }
     load_records();
-    printf("Now using %s with %d student(s). The previous class is still in %s.\n",
-           settings.records_file, student_count, previous);
+    printf("Opened %s. %d student(s).\n",
+           settings.class_names[index], student_count);
+}
+
+static int add_class(void) {
+    char name[CLASS_NAME_LEN];
+    int index;
+
+    if (settings.class_count >= CAP_CLASSES) {
+        printf("The class list is full (%d).\n", CAP_CLASSES);
+        return 0;
+    }
+    read_line("New class name: ", name, sizeof name);
+    if (!valid_label(name, CLASS_NAME_LEN)) {
+        printf("Name cannot be empty or contain '|' or '='.\n");
+        return 0;
+    }
+    if (class_name_taken(name, -1)) {
+        printf("That class name is already used.\n");
+        return 0;
+    }
+    if (!save_records()) {
+        return 0;
+    }
+    index = settings.class_count;
+    copy_text(settings.class_names[index], CLASS_NAME_LEN, name);
+    if (!assign_class_file(settings.class_files[index])) {
+        printf("Could not store another class.\n");
+        return 0;
+    }
+    settings.class_count++;
+    settings.active_class = index;
+    bind_open_class(&settings);
+    student_count = 0;
+    if (!save_records() || !save_settings()) {
+        return 0;
+    }
+    printf("Opened %s. Add its students from the main menu.\n", name);
+    return 1;
+}
+
+static void rename_class(void) {
+    int index;
+    char name[CLASS_NAME_LEN];
+
+    list_classes();
+    index = read_class_index("Class number to rename: ");
+    if (index < 0) {
+        return;
+    }
+    read_line("New class name: ", name, sizeof name);
+    if (!valid_label(name, CLASS_NAME_LEN)) {
+        printf("Name cannot be empty or contain '|' or '='.\n");
+        return;
+    }
+    if (class_name_taken(name, index)) {
+        printf("That class name is already used.\n");
+        return;
+    }
+    copy_text(settings.class_names[index], CLASS_NAME_LEN, name);
+    save_settings();
+    printf("Class %d is now %s.\n", index + 1, name);
+}
+
+static void remove_class(void) {
+    int index;
+    int new_active;
+    int survivor = -1;
+    char doomed[FILE_NAME_LEN];
+    char typed[CLASS_NAME_LEN];
+    int i;
+
+    if (settings.class_count == 1) {
+        printf("Keep at least one class.\n");
+        return;
+    }
+    list_classes();
+    index = read_class_index("Class number to remove: ");
+    if (index < 0) {
+        return;
+    }
+    read_line("Type the class name to remove it: ", typed, sizeof typed);
+    if (strcmp(typed, settings.class_names[index]) != 0) {
+        printf("Name did not match. The class was kept.\n");
+        return;
+    }
+
+    copy_text(doomed, sizeof doomed, settings.class_files[index]);
+    new_active = settings.active_class;
+    if (index == settings.active_class) {
+        survivor = (index == settings.class_count - 1) ? index - 1 : index + 1;
+        settings.active_class = survivor;
+        bind_open_class(&settings);
+        load_records();
+        new_active = (survivor > index) ? survivor - 1 : survivor;
+    } else if (settings.active_class > index) {
+        new_active = settings.active_class - 1;
+    }
+
+    for (i = index; i < settings.class_count - 1; i++) {
+        copy_text(settings.class_names[i], CLASS_NAME_LEN, settings.class_names[i + 1]);
+        copy_text(settings.class_files[i], FILE_NAME_LEN, settings.class_files[i + 1]);
+    }
+    settings.class_names[settings.class_count - 1][0] = '\0';
+    settings.class_files[settings.class_count - 1][0] = '\0';
+    settings.class_count--;
+    settings.active_class = new_active;
+    bind_open_class(&settings);
+    remove(doomed);
+    save_settings();
+    printf("Removed the class. Open class is %s with %d student(s).\n",
+           settings.class_names[settings.active_class], student_count);
+}
+
+static void manage_classes(void) {
+    int choice = 0;
+
+    while (choice != 6) {
+        printf("\nClass list — open: %s\n", settings.class_names[settings.active_class]);
+        printf("1. Show classes\n");
+        printf("2. Open a class\n");
+        printf("3. Add a class\n");
+        printf("4. Rename a class\n");
+        printf("5. Remove a class\n");
+        printf("6. Back\n");
+        if (!read_int("Choose an option: ", &choice)) {
+            if (input_closed) {
+                break;
+            }
+            printf("Choose a number from the class menu.\n");
+            continue;
+        }
+        switch (choice) {
+        case 1:
+            list_classes();
+            break;
+        case 2:
+            open_class();
+            break;
+        case 3:
+            if (add_class()) {
+                return;
+            }
+            break;
+        case 4:
+            rename_class();
+            break;
+        case 5:
+            remove_class();
+            break;
+        case 6:
+            break;
+        default:
+            printf("Choose a number from 1 to 6.\n");
+            break;
+        }
+    }
 }
 
 static void manage_settings(void) {
     int choice = 0;
 
-    while (choice != 13) {
+    while (choice != 12) {
         printf("\nSettings\n");
         printf("1. Show settings\n");
-        printf("2. Class size limit\n");
+        printf("2. Students per class\n");
         printf("3. Marks per subject\n");
         printf("4. Grade percentages\n");
         printf("5. Subject pass mark\n");
@@ -1214,9 +1530,11 @@ static void manage_settings(void) {
         printf("9. Rename a subject\n");
         printf("10. Add a subject\n");
         printf("11. Remove a subject\n");
-        printf("12. Records file\n");
-        printf("13. Back\n");
+        printf("12. Back\n");
         if (!read_int("Choose an option: ", &choice)) {
+            if (input_closed) {
+                break;
+            }
             printf("Choose a number from the settings menu.\n");
             continue;
         }
@@ -1255,12 +1573,9 @@ static void manage_settings(void) {
             remove_subject();
             break;
         case 12:
-            change_records_file();
-            break;
-        case 13:
             break;
         default:
-            printf("Choose a number from 1 to 13.\n");
+            printf("Choose a number from 1 to 12.\n");
             break;
         }
     }
@@ -1268,14 +1583,19 @@ static void manage_settings(void) {
 
 static void print_menu(void) {
     printf("\nStudent Result Management System\n");
+    printf("Open class: %s (%d student%s)\n",
+           settings.class_names[settings.active_class],
+           student_count,
+           student_count == 1 ? "" : "s");
     printf("1. Add student\n");
     printf("2. Display all results\n");
     printf("3. Search by roll number\n");
     printf("4. Class statistics\n");
     printf("5. Academic insight\n");
     printf("6. Remove student\n");
-    printf("7. Settings\n");
-    printf("8. Exit\n");
+    printf("7. Classes\n");
+    printf("8. Settings\n");
+    printf("9. Exit\n");
 }
 
 int main(void) {
@@ -1283,14 +1603,23 @@ int main(void) {
 
     load_settings();
     load_records();
-    printf("Loaded %d student record(s) from %s.\n",
-           student_count, settings.records_file);
-    printf("Rules: %d subject(s), %d marks each, class limit %d.\n",
+    printf("Opened %s with %d student(s). %d class(es) on file.\n",
+           settings.class_names[settings.active_class],
+           student_count,
+           settings.class_count);
+    printf("Rules: %d subject(s), %d marks each, %d students per class.\n",
            settings.subject_count, settings.max_marks, settings.max_students);
 
-    while (choice != 8) {
+    while (choice != 9) {
         print_menu();
         if (!read_int("Choose an option: ", &choice)) {
+            if (input_closed) {
+                if (save_records() && save_settings()) {
+                    printf("Saved %s. Settings saved to %s. Goodbye.\n",
+                           settings.class_names[settings.active_class], SETTINGS_FILE);
+                }
+                break;
+            }
             printf("Choose a number from the menu.\n");
             continue;
         }
@@ -1314,16 +1643,19 @@ int main(void) {
             remove_student();
             break;
         case 7:
-            manage_settings();
+            manage_classes();
             break;
         case 8:
+            manage_settings();
+            break;
+        case 9:
             if (save_records() && save_settings()) {
-                printf("Records saved to %s. Settings saved to %s. Goodbye.\n",
-                       settings.records_file, SETTINGS_FILE);
+                printf("Saved %s. Settings saved to %s. Goodbye.\n",
+                       settings.class_names[settings.active_class], SETTINGS_FILE);
             }
             break;
         default:
-            printf("Choose a number from 1 to 8.\n");
+            printf("Choose a number from 1 to 9.\n");
             break;
         }
     }
