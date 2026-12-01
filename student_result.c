@@ -6,6 +6,11 @@
  * the total, percentage, and grade. Staff must be able to look up a
  * student, see class statistics, remove a record, and keep the data in a
  * file so it is still there the next time the program runs.
+ *
+ * Academic insight ranks the class and writes one remark per student.
+ * The remark flags an overall fail, a subject below 40 despite an overall
+ * pass, a total within 15 marks of the next grade, or a spread of 25 or
+ * more between the highest and lowest subject.
  */
 
 #include <stdio.h>
@@ -17,6 +22,9 @@
 #define SUBJECTS 3
 #define LINE_LEN 160
 #define DATA_FILE "students.txt"
+#define UNEVEN_GAP 25
+#define BORDER_MARKS 15
+#define SUBJECT_PASS 40
 
 typedef struct {
     int roll;
@@ -271,6 +279,263 @@ static void display_all(void) {
     printf("\n%d student(s) on record.\n", student_count);
 }
 
+static int mark_spread(const Student *student) {
+    int lowest = student->marks[0];
+    int highest = student->marks[0];
+    int subject;
+
+    for (subject = 1; subject < SUBJECTS; subject++) {
+        if (student->marks[subject] < lowest) {
+            lowest = student->marks[subject];
+        }
+        if (student->marks[subject] > highest) {
+            highest = student->marks[subject];
+        }
+    }
+    return highest - lowest;
+}
+
+static int weakest_subject(const Student *student) {
+    int weakest = 0;
+    int subject;
+
+    for (subject = 1; subject < SUBJECTS; subject++) {
+        if (student->marks[subject] < student->marks[weakest]) {
+            weakest = subject;
+        }
+    }
+    return weakest;
+}
+
+static int subjects_under_pass(const Student *student, int indexes[]) {
+    int count = 0;
+    int subject;
+
+    for (subject = 0; subject < SUBJECTS; subject++) {
+        if (student->marks[subject] < SUBJECT_PASS) {
+            indexes[count++] = subject;
+        }
+    }
+    return count;
+}
+
+static void print_subject_list(const int indexes[], int count) {
+    int i;
+
+    for (i = 0; i < count; i++) {
+        if (i > 0 && i == count - 1) {
+            printf(" and ");
+        } else if (i > 0) {
+            printf(", ");
+        }
+        printf("%s", SUBJECTS_NAMES[indexes[i]]);
+    }
+}
+
+static int marks_to_next_grade(const Student *student, char *next_grade) {
+    static const int cuts[] = {120, 180, 225, 270};
+    static const char grades[] = {'D', 'C', 'B', 'A'};
+    int total = total_of(student);
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        if (total < cuts[i]) {
+            *next_grade = grades[i];
+            return cuts[i] - total;
+        }
+    }
+    *next_grade = 'A';
+    return 0;
+}
+
+static void print_remark(const Student *student) {
+    int failed[SUBJECTS];
+    int failed_count = subjects_under_pass(student, failed);
+    char next_grade = 'A';
+    int gap = marks_to_next_grade(student, &next_grade);
+
+    printf("  Remark: ");
+    if (grade_of(student) == 'F') {
+        printf("Needs support in ");
+        print_subject_list(failed, failed_count);
+        printf(".\n");
+        return;
+    }
+    if (failed_count > 0) {
+        printf("Passed overall, but below 40 in ");
+        print_subject_list(failed, failed_count);
+        printf(".\n");
+        return;
+    }
+    if (gap > 0 && gap <= BORDER_MARKS) {
+        printf("%d mark(s) short of grade %c.\n", gap, next_grade);
+        return;
+    }
+    if (mark_spread(student) >= UNEVEN_GAP) {
+        int weakest = weakest_subject(student);
+        printf("Uneven performance; weakest subject is %s (%d).\n",
+               SUBJECTS_NAMES[weakest],
+               student->marks[weakest]);
+        return;
+    }
+    if (grade_of(student) == 'A' && mark_spread(student) < 15) {
+        printf("Consistent high performer.\n");
+        return;
+    }
+    printf("Steady performance across subjects.\n");
+}
+
+static int is_weaker(int left, int right) {
+    int left_total = total_of(&students[left]);
+    int right_total = total_of(&students[right]);
+
+    if (left_total != right_total) {
+        return left_total < right_total;
+    }
+    return students[left].roll > students[right].roll;
+}
+
+static void order_by_merit(int order[]) {
+    int i;
+    int j;
+
+    for (i = 0; i < student_count; i++) {
+        order[i] = i;
+    }
+    for (i = 1; i < student_count; i++) {
+        int key = order[i];
+        j = i - 1;
+        while (j >= 0 && is_weaker(order[j], key)) {
+            order[j + 1] = order[j];
+            j--;
+        }
+        order[j + 1] = key;
+    }
+}
+
+static int students_below(int index) {
+    int below = 0;
+    int i;
+    int total = total_of(&students[index]);
+
+    for (i = 0; i < student_count; i++) {
+        if (total_of(&students[i]) < total) {
+            below++;
+        }
+    }
+    return below;
+}
+
+static void print_merit_order(void) {
+    int order[MAX_STUDENTS];
+    int i;
+    int rank = 1;
+
+    order_by_merit(order);
+    printf("\nMerit order\n");
+    printf("%-6s %-6s %-20s %8s %7s %10s\n",
+           "Rank", "Roll", "Name", "Percent", "Grade", "Above");
+    for (i = 0; i < student_count; i++) {
+        int index = order[i];
+        if (i > 0 &&
+            total_of(&students[index]) != total_of(&students[order[i - 1]])) {
+            rank = i + 1;
+        }
+        printf("%-6d %-6d %-20s %7.2f%% %7c %9.1f%%\n",
+               rank,
+               students[index].roll,
+               students[index].name,
+               percentage_of(&students[index]),
+               grade_of(&students[index]),
+               (100.0f * students_below(index)) / student_count);
+    }
+    printf("Above is the share of the class with a lower total.\n");
+}
+
+static void print_subject_diagnosis(void) {
+    int subject_total[SUBJECTS] = {0, 0, 0};
+    int weakest = 0;
+    int student;
+    int subject;
+
+    for (student = 0; student < student_count; student++) {
+        for (subject = 0; subject < SUBJECTS; subject++) {
+            subject_total[subject] += students[student].marks[subject];
+        }
+    }
+
+    printf("\nClass subject averages\n");
+    for (subject = 0; subject < SUBJECTS; subject++) {
+        float average = (float)subject_total[subject] / student_count;
+        printf("  %-14s %6.2f\n", SUBJECTS_NAMES[subject], average);
+        if (subject_total[subject] < subject_total[weakest]) {
+            weakest = subject;
+        }
+    }
+    printf("Weakest subject in the class: %s.\n", SUBJECTS_NAMES[weakest]);
+}
+
+static void print_watch_line(const char *label, int (*matches)(const Student *)) {
+    int i;
+    int found = 0;
+
+    printf("\n%s\n", label);
+    for (i = 0; i < student_count; i++) {
+        if (matches(&students[i])) {
+            printf("  %s (roll %d)\n", students[i].name, students[i].roll);
+            found = 1;
+        }
+    }
+    if (!found) {
+        printf("  None.\n");
+    }
+}
+
+static int hidden_subject_fail(const Student *student) {
+    int failed[SUBJECTS];
+    return grade_of(student) != 'F' && subjects_under_pass(student, failed) > 0;
+}
+
+static int near_next_grade(const Student *student) {
+    char next_grade = 'A';
+    int gap = marks_to_next_grade(student, &next_grade);
+    return gap > 0 && gap <= BORDER_MARKS;
+}
+
+static int uneven_performance(const Student *student) {
+    return mark_spread(student) >= UNEVEN_GAP;
+}
+
+static void show_insights(void) {
+    int i;
+
+    if (student_count == 0) {
+        printf("No student records yet.\n");
+        return;
+    }
+
+    printf("\nAcademic insight\n");
+    printf("A subject below 40 is a subject fail. A spread of %d or more is uneven.\n",
+           UNEVEN_GAP);
+    printf("Within %d marks of the next grade cut counts as borderline.\n",
+           BORDER_MARKS);
+
+    print_merit_order();
+    print_subject_diagnosis();
+    print_watch_line("Passed overall, failed a subject", hidden_subject_fail);
+    print_watch_line("Within 15 marks of the next grade", near_next_grade);
+    print_watch_line("Uneven subject marks", uneven_performance);
+
+    printf("\nRemarks\n");
+    for (i = 0; i < student_count; i++) {
+        printf("%s (roll %d, grade %c)\n",
+               students[i].name,
+               students[i].roll,
+               grade_of(&students[i]));
+        print_remark(&students[i]);
+    }
+}
+
 static void search_student(void) {
     int roll;
     int index;
@@ -286,6 +551,7 @@ static void search_student(void) {
     }
     print_header();
     print_student(&students[index]);
+    print_remark(&students[index]);
 }
 
 static void show_statistics(void) {
@@ -350,8 +616,9 @@ static void print_menu(void) {
     printf("2. Display all results\n");
     printf("3. Search by roll number\n");
     printf("4. Class statistics\n");
-    printf("5. Remove student\n");
-    printf("6. Exit\n");
+    printf("5. Academic insight\n");
+    printf("6. Remove student\n");
+    printf("7. Exit\n");
 }
 
 int main(void) {
@@ -360,7 +627,7 @@ int main(void) {
     load_records();
     printf("Loaded %d student record(s) from %s.\n", student_count, DATA_FILE);
 
-    while (choice != 6) {
+    while (choice != 7) {
         print_menu();
         if (!read_int("Choose an option: ", &choice)) {
             printf("Choose a number from the menu.\n");
@@ -380,15 +647,18 @@ int main(void) {
             show_statistics();
             break;
         case 5:
-            remove_student();
+            show_insights();
             break;
         case 6:
+            remove_student();
+            break;
+        case 7:
             if (save_records()) {
                 printf("Records saved to %s. Goodbye.\n", DATA_FILE);
             }
             break;
         default:
-            printf("Choose a number from 1 to 6.\n");
+            printf("Choose a number from 1 to 7.\n");
             break;
         }
     }
