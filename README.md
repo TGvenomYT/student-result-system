@@ -17,7 +17,7 @@ make
 ## Menu
 
 1. Add a student
-2. Display every result
+2. Display results. Choose this class, highest marks first, or every class sorted by name. Inside a class, equal totals list the lower roll number first.
 3. Search by roll number
 4. Show class statistics
 5. Academic insight
@@ -28,7 +28,7 @@ make
 
 ## Classes
 
-Menu option 7 is for faculty who teach more than one class. Each class has a name and its own students. The first class is named Class 1. A department can keep up to 20 classes.
+The main screen lists every class. Type a class name, such as `CSE-B`, to open it. The name is not case sensitive. Menu option 7 adds, renames, or removes a class. Each class has its own students. A department can keep up to 20 classes. The first class is named Class 1.
 
 1. Show every class and how many students it has
 2. Open a class

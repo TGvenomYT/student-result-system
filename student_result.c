@@ -17,6 +17,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 #define CAP_STUDENTS 200
 #define CAP_SUBJECTS 8
@@ -89,6 +93,46 @@ static void read_line(const char *prompt, char *buffer, size_t size) {
         }
     }
     trim_newline(buffer);
+    while (buffer[0] == ' ' || buffer[0] == '\t') {
+        memmove(buffer, buffer + 1, strlen(buffer));
+    }
+    while (buffer[0] != '\0' &&
+           (buffer[strlen(buffer) - 1] == ' ' || buffer[strlen(buffer) - 1] == '\t')) {
+        buffer[strlen(buffer) - 1] = '\0';
+    }
+}
+
+static void use_program_directory(void) {
+#ifdef __APPLE__
+    char path[1024];
+    uint32_t size = (uint32_t)sizeof path;
+    char *slash;
+
+    if (_NSGetExecutablePath(path, &size) != 0) {
+        return;
+    }
+    slash = strrchr(path, '/');
+    if (slash == NULL) {
+        return;
+    }
+    *slash = '\0';
+    if (chdir(path) != 0) {
+        printf("Could not open the project folder.\n");
+    }
+#else
+    return;
+#endif
+}
+
+static int same_text(const char *left, const char *right) {
+    while (*left != '\0' && *right != '\0') {
+        if (tolower((unsigned char)*left) != tolower((unsigned char)*right)) {
+            return 0;
+        }
+        left++;
+        right++;
+    }
+    return *left == '\0' && *right == '\0';
 }
 
 static int read_int(const char *prompt, int *value) {
@@ -507,6 +551,9 @@ static void load_records(void) {
 
     student_count = 0;
     if (file == NULL) {
+        printf("No student file for %s (%s).\n",
+               settings.class_names[settings.active_class],
+               settings.records_file);
         return;
     }
     while (fgets(line, sizeof line, file) != NULL) {
@@ -603,18 +650,166 @@ static void add_student(void) {
     }
 }
 
-static void display_all(void) {
+static int student_is_weaker(const Student *left, const Student *right) {
+    int left_total = total_of(left);
+    int right_total = total_of(right);
+
+    if (left_total != right_total) {
+        return left_total < right_total;
+    }
+    return left->roll > right->roll;
+}
+
+static void sort_by_merit(Student *list, int count) {
     int i;
+    int j;
+
+    for (i = 1; i < count; i++) {
+        Student key = list[i];
+        j = i - 1;
+        while (j >= 0 && student_is_weaker(&list[j], &key)) {
+            list[j + 1] = list[j];
+            j--;
+        }
+        list[j + 1] = key;
+    }
+}
+
+static int class_name_before(const char *left, const char *right) {
+    while (*left != '\0' && *right != '\0') {
+        unsigned char left_char = (unsigned char)tolower((unsigned char)*left);
+        unsigned char right_char = (unsigned char)tolower((unsigned char)*right);
+        if (left_char != right_char) {
+            return left_char < right_char;
+        }
+        left++;
+        right++;
+    }
+    return *left == '\0' && *right != '\0';
+}
+
+static int read_class_file(const char *filename, Student *list, int capacity) {
+    FILE *file = fopen(filename, "r");
+    char line[LINE_LEN];
+    int count = 0;
+
+    if (file == NULL) {
+        return 0;
+    }
+    while (fgets(line, sizeof line, file) != NULL && count < capacity) {
+        trim_newline(line);
+        if (line[0] == '\0') {
+            continue;
+        }
+        if (parse_record(line, &list[count])) {
+            count++;
+        }
+    }
+    fclose(file);
+    return count;
+}
+
+static void print_merit_table(const Student *list, int count) {
+    Student ordered[CAP_STUDENTS];
+    int i;
+
+    for (i = 0; i < count; i++) {
+        ordered[i] = list[i];
+    }
+    sort_by_merit(ordered, count);
+    print_header();
+    for (i = 0; i < count; i++) {
+        print_student(&ordered[i]);
+    }
+}
+
+static void display_all(void) {
     if (student_count == 0) {
         printf("No students in %s yet.\n", settings.class_names[settings.active_class]);
         return;
     }
     printf("\nClass: %s\n", settings.class_names[settings.active_class]);
-    print_header();
-    for (i = 0; i < student_count; i++) {
-        print_student(&students[i]);
-    }
+    printf("Sorted by total marks, highest first.\n");
+    print_merit_table(students, student_count);
     printf("\n%d student(s) on record.\n", student_count);
+}
+
+static void order_classes_by_name(int order[]) {
+    int i;
+    int j;
+
+    for (i = 0; i < settings.class_count; i++) {
+        order[i] = i;
+    }
+    for (i = 1; i < settings.class_count; i++) {
+        int key = order[i];
+        j = i - 1;
+        while (j >= 0 &&
+               class_name_before(settings.class_names[key], settings.class_names[order[j]])) {
+            order[j + 1] = order[j];
+            j--;
+        }
+        order[j + 1] = key;
+    }
+}
+
+static void display_all_classes(void) {
+    int order[CAP_CLASSES];
+    int i;
+    int total_students = 0;
+
+    if (!save_records()) {
+        return;
+    }
+    order_classes_by_name(order);
+    printf("\nAll classes, sorted by class name\n");
+    printf("Inside each class, students are listed by total marks.\n");
+    for (i = 0; i < settings.class_count; i++) {
+        Student list[CAP_STUDENTS];
+        int index = order[i];
+        int count = read_class_file(settings.class_files[index], list, settings.max_students);
+
+        printf("\nClass: %s\n", settings.class_names[index]);
+        if (count == 0) {
+            printf("No students.\n");
+        } else {
+            print_merit_table(list, count);
+            printf("%d student(s).\n", count);
+        }
+        total_students += count;
+    }
+    printf("\n%d class(es), %d student(s).\n", settings.class_count, total_students);
+}
+
+static void display_results(void) {
+    int choice = 0;
+
+    while (choice != 3) {
+        printf("\nDisplay results\n");
+        printf("1. This class, highest marks first\n");
+        printf("2. All classes, sorted by class name\n");
+        printf("3. Back\n");
+        if (!read_int("Choose an option: ", &choice)) {
+            if (input_closed) {
+                break;
+            }
+            printf("Choose a number from the display menu.\n");
+            continue;
+        }
+        switch (choice) {
+        case 1:
+            display_all();
+            break;
+        case 2:
+            display_all_classes();
+            break;
+        case 3:
+            break;
+        default:
+            printf("Choose a number from 1 to 3.\n");
+            break;
+        }
+    }
 }
 
 static int mark_spread(const Student *student) {
@@ -883,6 +1078,7 @@ static void show_insights(void) {
 static void search_student(void) {
     int roll;
     int index;
+    int class_index;
 
     if (!read_int("Roll number to search: ", &roll)) {
         printf("Enter a numeric roll number.\n");
@@ -890,6 +1086,24 @@ static void search_student(void) {
     }
     index = find_index(roll);
     if (index < 0) {
+        for (class_index = 0; class_index < settings.class_count; class_index++) {
+            Student list[CAP_STUDENTS];
+            int count;
+            int row;
+            if (class_index == settings.active_class) {
+                continue;
+            }
+            count = read_class_file(settings.class_files[class_index],
+                                    list, settings.max_students);
+            for (row = 0; row < count; row++) {
+                if (list[row].roll == roll) {
+                    printf("Roll %d is %s in %s. Type %s to open that class.\n",
+                           roll, list[row].name, settings.class_names[class_index],
+                           settings.class_names[class_index]);
+                    return;
+                }
+            }
+        }
         printf("No student found with roll number %d.\n", roll);
         return;
     }
@@ -1334,29 +1548,62 @@ static int assign_class_file(char *dest) {
     return 0;
 }
 
-static void open_class(void) {
-    int index;
+static int find_class_by_name(const char *name) {
+    int i;
 
-    list_classes();
-    index = read_class_index("Class number to open: ");
-    if (index < 0) {
-        return;
+    for (i = 0; i < settings.class_count; i++) {
+        if (same_text(settings.class_names[i], name)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int switch_to_class(int index) {
+    if (index < 0 || index >= settings.class_count) {
+        return 0;
     }
     if (index == settings.active_class) {
         printf("%s is already open.\n", settings.class_names[index]);
-        return;
+        return 1;
     }
     if (!save_records()) {
-        return;
+        return 0;
     }
     settings.active_class = index;
     bind_open_class(&settings);
     if (!save_settings()) {
-        return;
+        return 0;
     }
     load_records();
     printf("Opened %s. %d student(s).\n",
            settings.class_names[index], student_count);
+    return 1;
+}
+
+static void open_class(void) {
+    char entry[CLASS_NAME_LEN];
+    int index;
+
+    list_classes();
+    read_line("Type a class number or name: ", entry, sizeof entry);
+    if (entry[0] == '\0') {
+        printf("No class opened.\n");
+        return;
+    }
+    index = find_class_by_name(entry);
+    if (index < 0) {
+        char *end = NULL;
+        long value = strtol(entry, &end, 10);
+        if (end != entry && *end == '\0' && value >= 1 && value <= settings.class_count) {
+            index = (int)value - 1;
+        }
+    }
+    if (index < 0) {
+        printf("No class named \"%s\".\n", entry);
+        return;
+    }
+    switch_to_class(index);
 }
 
 static int add_class(void) {
@@ -1493,7 +1740,7 @@ static void manage_classes(void) {
             break;
         case 2:
             open_class();
-            break;
+            return;
         case 3:
             if (add_class()) {
                 return;
@@ -1582,18 +1829,27 @@ static void manage_settings(void) {
 }
 
 static void print_menu(void) {
+    int i;
+
     printf("\nStudent Result Management System\n");
     printf("Open class: %s (%d student%s)\n",
            settings.class_names[settings.active_class],
            student_count,
            student_count == 1 ? "" : "s");
+    printf("Type a class name to switch:");
+    for (i = 0; i < settings.class_count; i++) {
+        printf("  %s%s",
+               settings.class_names[i],
+               i == settings.active_class ? " [open]" : "");
+    }
+    printf("\n");
     printf("1. Add student\n");
-    printf("2. Display all results\n");
+    printf("2. Display results\n");
     printf("3. Search by roll number\n");
     printf("4. Class statistics\n");
     printf("5. Academic insight\n");
     printf("6. Remove student\n");
-    printf("7. Classes\n");
+    printf("7. Add, rename, or remove a class\n");
     printf("8. Settings\n");
     printf("9. Exit\n");
 }
@@ -1601,6 +1857,7 @@ static void print_menu(void) {
 int main(void) {
     int choice = 0;
 
+    use_program_directory();
     load_settings();
     load_records();
     printf("Opened %s with %d student(s). %d class(es) on file.\n",
@@ -1611,24 +1868,41 @@ int main(void) {
            settings.subject_count, settings.max_marks, settings.max_students);
 
     while (choice != 9) {
+        char entry[CLASS_NAME_LEN];
+        char *end = NULL;
+        long menu_choice;
+        int class_index;
+
         print_menu();
-        if (!read_int("Choose an option: ", &choice)) {
-            if (input_closed) {
-                if (save_records() && save_settings()) {
-                    printf("Saved %s. Settings saved to %s. Goodbye.\n",
-                           settings.class_names[settings.active_class], SETTINGS_FILE);
-                }
-                break;
+        read_line("Class name or menu number: ", entry, sizeof entry);
+        if (input_closed) {
+            if (save_records() && save_settings()) {
+                printf("Saved %s. Settings saved to %s. Goodbye.\n",
+                       settings.class_names[settings.active_class], SETTINGS_FILE);
             }
-            printf("Choose a number from the menu.\n");
+            break;
+        }
+        if (entry[0] == '\0') {
             continue;
         }
+        class_index = find_class_by_name(entry);
+        if (class_index >= 0) {
+            switch_to_class(class_index);
+            continue;
+        }
+        menu_choice = strtol(entry, &end, 10);
+        if (end == entry || *end != '\0') {
+            printf("Type a menu number, or a class name such as %s.\n",
+                   settings.class_names[0]);
+            continue;
+        }
+        choice = (int)menu_choice;
         switch (choice) {
         case 1:
             add_student();
             break;
         case 2:
-            display_all();
+            display_results();
             break;
         case 3:
             search_student();

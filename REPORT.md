@@ -1,16 +1,27 @@
 # Student Result Management System
 
+**Project title:** Student Result Management System
+
 **C Programming Mini Project Report**
 
 | | |
 | --- | --- |
-| Prepared by | Dikseeka |
 | Date | 1 December 2026 |
 | Language | C (C11) |
 | Program | `student_result.c` |
 | Repository | https://github.com/TGvenomYT/student-result-system |
 
-The repository is private. The link opens for the GitHub account that owns it. A reviewer who needs access can be added from the repository settings.
+## Team members
+
+| Name | Roll number |
+| --- | --- |
+| R Niranjan | 26AD105 |
+| M Varun | 26AD179 |
+| Varun M | 26AD178 |
+| Mukunth Kiruthik R S | 26AD099 |
+| Ashwin P M | 26AD015 |
+
+The repository is public: https://github.com/TGvenomYT/student-result-system
 
 ---
 
@@ -33,7 +44,7 @@ The program is menu-driven. It does not use a database. Each class has its own s
 
 1. Accept and validate student records from the keyboard.
 2. Calculate total marks, percentage, and grade from the current subjects and grade cuts.
-3. Display all records in a table that follows the current subject list.
+3. Display the open class by total marks, and display every class sorted by class name.
 4. Search for a student by roll number.
 5. Summarise the class: size, average percentage, pass count, fail count, and topper.
 6. Produce an academic insight report: merit rank, the weak subject, watch lists, and one remark per student.
@@ -70,7 +81,7 @@ Everything lives in one file, `student_result.c`, so the mini project stays easy
 | `manage_classes` | Add, open, rename, and remove named classes |
 | `manage_settings` | Change any grading rule and write `settings.txt` |
 | `add_student` | Validate a new record against the current rules, store it, and save |
-| `display_all` | Print the result table |
+| `display_results` | Show the open class by marks, or every class sorted by name |
 | `search_student` | Find one roll number and print that row |
 | `show_statistics` | Class average, pass and fail counts, topper |
 | `show_insights` | Merit order, weak subject, watch lists, and remarks |
@@ -85,7 +96,7 @@ Everything lives in one file, `student_result.c`, so the mini project stays easy
 The menu is:
 
 1. Add student
-2. Display all results
+2. Display results
 3. Search by roll number
 4. Class statistics
 5. Academic insight
@@ -138,7 +149,7 @@ The four percentages above are the defaults. Menu option 8 can replace them, as 
 
 ## 8. Named classes and settings
 
-Menu option 7 is the faculty class list. The program starts with one class, named Class 1. Faculty can add a class by typing a name such as CSE-A or ECE-1, up to 20 classes. Names must be unique and cannot contain `|` or `=`.
+The main screen lists every class. Typing a class name, in any mix of capital letters, saves the open class and opens that one. The program then returns to the main screen with the new class name at the top. Menu option 7 adds, renames, or removes a class. The program starts with one class, named Class 1. Faculty can add a class by typing a name such as CSE-A or ECE-1, up to 20 classes. Names must be unique and cannot contain `|` or `=`.
 
 Each class keeps its own students. Add, display, search, statistics, insight, and remove all act on the open class only. The main menu prints the open class and its student count. Opening another class saves the current students first, then loads the chosen class. Renaming a class does not move its students. Removing a class asks for the name to be typed again, deletes that class's students, and opens another class that remains. The last class cannot be removed.
 
@@ -191,7 +202,7 @@ The watch lists still show every matching flag. The remark keeps the screen to o
 
 **Add.** Refuse the record when the class is at its current limit, the roll number is not a positive integer, the roll number is already present, the name is empty or contains `|` or `=`, or any mark is outside 0 to the current maximum. Otherwise append the student and rewrite the records file.
 
-**Display.** If the class is empty, say so. Otherwise print a header with the current subject names and one row per student: roll, name, each mark, total, percentage to two decimal places, and grade.
+**Display.** Menu option 2 asks whether to show the open class or every class. The open class is printed with the highest total first. Equal totals put the lower roll number first. Every class is printed in class-name order, and the students inside each class use that same mark order. An empty class is named and then marked as having no students. The open class stays open after the full sheet is printed.
 
 **Search.** Read a roll number and scan the array. Print the matching row and that student's remark, or say that the roll number was not found.
 
@@ -270,6 +281,44 @@ The same six records were then kept in memory while the rules changed:
 - A students-per-class limit of 2 was rejected because 6 students were already stored.
 
 **Named classes.** Class 1 held Ada Lovelace with marks 90, 91, and 92. A second class named CSE-A was added, and Alan Turing was stored there with marks 60, 61, and 62. The class list showed one student in each. Opening Class 1 displayed only Ada. After exit and a new launch, both names were still on file and Class 1 still held Ada. Alan remained in CSE-A's own file. Removing a class required the name to be typed again, and the last remaining class could not be removed.
+
+The screenshots below are from a later test load of five classes, CSE-A, CSE-B, ECE-A, MECH-A, and CIVIL-A, with 70 students and five subjects in each class.
+
+### Startup
+
+The program opens CSE-A and lists every class on the main screen.
+
+![Main menu after loading five classes](screenshots/01-main-menu.png)
+
+### Switching class
+
+Typing `MECH-A` at the prompt opens that class. The next screen shows MECH-A as the open class, with 70 students.
+
+![Switching from CSE-A to MECH-A](screenshots/02-switch-class.png)
+
+### Results for the open class
+
+MECH-A is listed by total marks. Aarav Reddy, roll 4001, is first with 475 marks and grade A.
+
+![MECH-A results sorted by marks](screenshots/03-class-results.png)
+
+### Search across classes
+
+While MECH-A is open, a search for roll 1001 reports that Aarav Sharma is in CSE-A.
+
+![Search finds a student in another class](screenshots/04-search-other-class.png)
+
+### Academic insight
+
+The insight report for CSE-A ranks Aarav Sharma first, at 95.00% and grade A.
+
+![Academic insight merit order for CSE-A](screenshots/05-academic-insight.png)
+
+### All classes sorted by name
+
+The full sheet starts with CIVIL-A, then continues through CSE-A, CSE-B, ECE-A, and MECH-A. Inside each class the highest total is first.
+
+![All classes sorted by class name](screenshots/06-all-classes.png)
 
 ## 14. Limits
 
