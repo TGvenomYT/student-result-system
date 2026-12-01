@@ -7,7 +7,7 @@
 | | |
 | --- | --- |
 | Date | 1 December 2026 |
-| Language | C (C11) |
+| Language | C (C23) |
 | Program | `student_result.c` |
 | Repository | https://github.com/TGvenomYT/student-result-system |
 
@@ -63,13 +63,13 @@ The program does not print report cards, does not connect to a network, and does
 
 | Item | Used for this project |
 | --- | --- |
-| Language | C11 |
-| Compiler | `gcc -std=c11 -Wall -Wextra -Wpedantic` (Apple clang 21 on this machine) |
+| Language | C23 |
+| Compiler | `gcc -std=c23 -Wall -Wextra -Wpedantic` (Apple clang 21 on this machine) |
 | Build | `make` |
 | Interface | Terminal menu |
 | Storage | One student file per class, plus `settings.txt` for class names and rules |
 
-No external libraries are required. The program uses `stdio.h`, `stdlib.h`, `string.h`, and `ctype.h`.
+No external libraries are required. The program uses `stdio.h`, `stdlib.h`, `string.h`, and `ctype.h`. C23 is the 2023 revision of C, published as ISO/IEC 9899:2024. It is the latest standard this compiler accepts.
 
 ## 5. How the program is organised
 
@@ -241,7 +241,7 @@ make
 `make` runs:
 
 ```bash
-gcc -std=c11 -Wall -Wextra -Wpedantic -o student_result student_result.c
+gcc -std=c23 -Wall -Wextra -Wpedantic -o student_result student_result.c
 ```
 
 `make clean` deletes the compiled program. `students.txt` and `settings.txt` are created in the directory where the program is started. Both are listed in `.gitignore` because they are runtime data, not source.
